@@ -716,27 +716,88 @@ class ChecksTest(TempProjectMixin, unittest.TestCase):
     def test_book_titles_number_forms(self):
         from checker.structure import NumberForms, check_book_titles
 
-        def book(number, space, name="Самуїла", short="Сам"):
-            return f"\\h {number}{space}{name}\n\\toc2 {number}{space}{name}\n\\toc3 {number}{short}\n\\c 1\n"
+        def book(code, space, name, short):
+            number = code[0]
+            return (f"\\id {code}\n\\h {number}{space}{name}\n\\toc2 {number}{space}{name}\n"
+                    f"\\toc3 {number}{short}\n\\c 1\n")
 
+        books = [book("1SA", " ", "Самуїла", "Сам"), book("2SA", " ", "Самуїла", "Сам"),
+                 book("1KI", " ", "Царів", "Цар")]
+        odd = book("1TI", "", "Тимофія", "Тим")
         forms = NumberForms()
-        books = [book(n, " ", name) for n in (1, 2) for name in ("Самуїла", "Царів", "Хронік", "Петра", "Івана")]
-        odd = book(1, "", "Тимофія")
         for content in [*books, odd]:
             forms.add(content)
-        self.assertEqual([f.message for f in check_book_titles("1TI", odd, forms)], [
-            "the book name \\h '1Тимофія' writes the number without a space, but 10 of 11 book names in \\h write "
-            "it with a space ('1 Самуїла')",
-            "the book name \\toc2 '1Тимофія' writes the number without a space, but 10 of 11 book names in \\toc2 "
-            "write it with a space ('1 Самуїла')",
+        # One book is enough: any other separator is an error.
+        findings = list(check_book_titles("1TI", odd, forms))
+        self.assertEqual([(f.severity, f.message) for f in findings], [
+            (ERROR, "the book name \\h '1Тимофія' writes the number without a space, but 3 of 4 book names in \\h "
+                    "write it with a space ('1 Царів', 1KI)"),
+            (ERROR, "the book name \\toc2 '1Тимофія' writes the number without a space, but 3 of 4 book names in "
+                    "\\toc2 write it with a space ('1 Царів', 1KI)"),
         ])
         # \toc3 is compared only with \toc3 (all without a space); the usual books give nothing.
         self.assertEqual(list(check_book_titles("1SA", books[0], forms)), [])
-        # Too few books with the usual form: nothing.
-        few = NumberForms()
-        for content in [*books[:4], odd]:
-            few.add(content)
-        self.assertEqual(list(check_book_titles("1TI", odd, few)), [])
+        # The same number of books each way: all of them are listed.
+        tie = NumberForms()
+        for content in (books[0], odd):
+            tie.add(content)
+        self.assertIn("write the number in 2 ways (1 with a space, 1 without a space)",
+                      next(check_book_titles("1SA", books[0], tie)).message)
+
+    def test_book_titles_number_with_ending(self):
+        from checker.structure import NumberForms, check_book_titles
+
+        def book(code, title):
+            return f"\\id {code}\n\\toc2 {title}\n\\c 1\n"
+
+        # The separator after an ordinal ending counts: "1ይ ሳሙኤል" is written with a space like "2 ቆሮንቶስ".
+        books = [book("1SA", "1ይ ሳሙኤል"), book("2SA", "2ይ ሳሙኤል"), book("2CO", "2 ቆሮንቶስ")]
+        odd = book("1CO", "1ቆሮንቶስ")
+        forms = NumberForms()
+        for content in [*books, odd]:
+            forms.add(content)
+        self.assertEqual([f.message for f in check_book_titles("1CO", odd, forms)], [
+            "the book name \\toc2 '1ቆሮንቶስ' writes the number without a space, but 3 of 4 book names in \\toc2 "
+            "write it with a space ('2 ቆሮንቶስ', 2CO)"])
+        self.assertEqual(list(check_book_titles("1SA", books[0], forms)), [])
+
+    def test_book_numbers(self):
+        from checker.structure import NumberForms, check_book_numbers
+
+        forms = NumberForms()
+        for code, name, short in (("1SA", "Самуїла", "Сам."), ("1CO", "Коринтян", "Кор.")):
+            forms.add(f"\\id {code}\n\\h 1 {name}\n\\toc3 1{short}\n\\c 1\n")
+        text = ("\\c 1 \\p \\v 1 Див. 1Сам. 2:1; 2Сам. 3:1; 1Кор. 1:2 \\f + \\ft Див. 1 Кор. 5:1\\f* "
+                "та 1 Самуїла і 2 Самуїла, 1~Коринтян. 1ий Самуїла 5 Кор.")
+        findings = list(check_book_numbers(parse_usfm(text, "MAT"), forms))
+        # Short names: 3 without a space, 1 with; long names: 2 with a space, 1 with '~'; "1ий" is an ordinal.
+        self.assertEqual([(f.severity, f.item, f.message) for f in findings], [
+            (ERROR, "1~Коринтян", "'1~Коринтян' writes the book number with '~', but 2 of 3 book names (as in \\h, "
+                                 "\\toc1, \\toc2) in the text write it with a space ('1 Самуїла')"),
+            (ERROR, "1 Кор.", "'1 Кор.' writes the book number with a space, but 3 of 4 short book names (as in "
+                             "\\toc3) in the text write it without a space ('1Сам.')"),
+        ])
+
+    def test_intro_markers(self):
+        from checker.typesetting import check_intro_markers
+
+        def messages(content, book="GEN"):
+            return [f.message for f in check_intro_markers([(book, content)], self.ctx)]
+
+        good = "\\id GEN\n\\h Буття\n\\mt1 Буття\n\\iot Вступ\n\\ip Текст \\f + \\fr 1:1 \\ft нотатка\\f*\n\\ie\n\\c 1\n\\p \\v 1 Т\n"
+        self.assertEqual(messages(good), [])
+        self.assertEqual(messages("\\id GEN\n\\h Буття\n\\ie\n\\c 1\n\\p \\v 1 Т\n"), [])  # \ie alone: no intro
+        self.assertEqual(messages("\\id GEN\n\\mt1 Буття\n\\c 1\n\\p \\v 1 Т\n"), [])  # no introduction at all
+        self.assertEqual(messages("\\id GEN\n\\iot Вступ\n\\p Текст\n\\ili1 Пункт\n\\c 1\n\\p \\v 1 Т\n"), [
+            "'\\p' is a marker of the Scripture text, but it stands in the introduction (before '\\c 1'): change it "
+            "to '\\ip'",
+            "the introduction does not end with '\\ie': add '\\ie' before '\\c 1'"])
+        self.assertEqual(messages("\\id GEN\n\\iot Вступ\n\\ip Т\n\\ie\n\\ie\n\\c 1\n"), [
+            "'\\ie' twice: remove this one (one '\\ie' ends the introduction)"])
+        self.assertEqual(messages("\\id GEN\n\\iot Вступ\n\\ie\n\\ip Т\n\\c 1\n"), [
+            "the introduction does not end with '\\ie': '\\ie' stands before other introduction lines: move it "
+            "before '\\c 1'"])
+        self.assertEqual(messages("\\id FRT\n\\p Текст\n\\c 1\n", "FRT"), [])  # front matter
 
     def test_rendering_pattern(self):
         from checker.terms import rendering_pattern
@@ -1125,6 +1186,24 @@ class ChecksTest(TempProjectMixin, unittest.TestCase):
         findings = list(check_variants(usage, self.ctx))
         self.assertEqual([(f.item, f.ref) for f in findings], [("петор", "0:0")])
         self.assertIn("two letters are swapped", findings[0].message)
+
+    def test_phrase_variants(self):
+        usage = UsageCounter()
+        # A comma between the words and a heading do not count.
+        text = ("\\p " + "іншим богам. " * 12 + "богам. " * 20 + "кадять іншими богам. "
+                + "іншими, богам. " + "\\s1 іншими богам\n\\p слово")
+        for segment in parse_usfm(text, "TST"):
+            usage.add(self.ctx.analyse(segment))
+        findings = list(PROJECT_CHECKS["phrase-variants"](usage, self.ctx))
+        self.assertEqual([f.item for f in findings], ["іншими богам"])
+        self.assertIn("'іншими богам' (1×) is rare; usually 'іншим богам' (12×)", findings[0].message)
+
+    def test_phrase_variants_not_when_the_pair_is_loose(self):
+        usage = UsageCounter()
+        # "богам" stands after "іншим" in only 12 of 120 places: not a fixed pair.
+        for segment in parse_usfm("\\p " + "іншим богам. " * 12 + "богам. " * 108 + "іншими богам.", "TST"):
+            usage.add(self.ctx.analyse(segment))
+        self.assertEqual(list(PROJECT_CHECKS["phrase-variants"](usage, self.ctx)), [])
 
     def test_variants_in_script_without_capitals(self):
         usage = UsageCounter()

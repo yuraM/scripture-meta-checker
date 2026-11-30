@@ -6,6 +6,22 @@ Changes of the Scripture checker by release. Releases: https://github.com/yuraM/
 
 ### What's new
 
+- **book-titles: a book number written another way is an error.** All books whose name starts with a number must
+  write the same separator after it in \h, \toc1, \toc2 and \toc3 (each on its own): '1ቆሮንቶስ' next to
+  '2 ቆሮንቶስ' is an error now, also when several books are written the other way. Before, it was a warning and only
+  when at most 1 book in 10 was different. An ending after the number ('1ይ ሳሙኤል') is not compared, only the space
+  after it.
+- **New check intro-markers** (Unit 2, Markers and titles): the introduction of a book uses only introduction
+  markers ('\p' there: "change it to '\ip'") and ends with one '\ie'.
+- **Unit 1 is called "Global project checks"** (before: "Project settings and lists").
+- **The window shows checks that are not released yet in red** (testers and admins only), and a group with released and
+  unreleased checks in yellow.
+- **New check book-numbers** (Unit 5, References): a book number in the text, notes and references is written
+  the same way everywhere: '1~Thessalonians' among 168 '1 Chron.' is an error. Short names (as in \toc3) and long
+  names are compared each on their own.
+- **New check phrase-variants** (Unit 6, group Word pairs): two words that usually stand together, but here one
+  of them has another form: 'з їхнім родинами' next to 45× 'їхніми родинами'. Each word alone is right, so spelling
+  does not see it. It is a list to look through: many places are right (other forms on purpose).
 - **lists shows only what can be found in Paratext.** The Wordlist window shows only words of the text, one line
   per word in small letters. So "is hyphenated, but … is marked wrong (W)" is now listed only for words of the text,
   and "'Дивіться' is W but 'дивіться' is R" moved to unused ("'Дивіться' is in the list, but the Wordlist window

@@ -56,6 +56,9 @@ CHECK_DESCRIPTIONS = {
     "heading-case": "A heading written with a capital on each word when the other headings of that style have a capital only on the first word, or the other way. Names are not counted.",
     "note-callers": "A note with another caller than the project nearly always uses for that kind of note (\\f + or \\x -).",
     "book-name-forms": "One book named two ways in \\xt references ('Lk 3:23' and 'Luk 3:23'): the rare name is shown.",
+    "book-numbers": "A book number is written in the text the same way everywhere: '1 Cor' or '1Cor', not both. "
+                    "Text, notes, headings and references are checked; short names (as in \\toc3) and long names "
+                    "each on their own.",
     "untranslated-verses": "A verse that may be untranslated or in another language: most of its letters are in another alphabet than the project, or nearly all its words occur nowhere else in the project. Lists of rare words (animals, vices) can also be shown.",
     "apostrophes": "A sign between two letters (' ’ ʼ ʻ) that is not the one this project nearly always uses there "
                    "(for example ng'ombe among words with ʼ). Extra material (XXA…) is not checked: it is often in "
@@ -107,6 +110,8 @@ CHECK_DESCRIPTIONS = {
     "list-markers": "The lines around a list or a letter put the wrong way round: \\lh is the line before a list "
                     "and \\lf the line after it, in the same chapter; \\pmo opens a letter (embedded text) and \\pmc "
                     "closes it. Also a poetry line (\\q2) or a paragraph (\\pi1) among the lines of a list.",
+    "intro-markers": "The introduction of a book (before \\c 1) uses only introduction markers (\\ip, not \\p) and "
+                     "ends with one \\ie.",
     "duplicate-footnotes": "A footnote with the same text as a note shortly before it (about one page), without "
                            "\\cat dup\\cat*. When both notes are on one page, typesetting removes the second one and "
                            "gives its place the caller of the first: \\cat dup\\cat* marks such notes.",
@@ -184,6 +189,7 @@ CHECK_DESCRIPTIONS = {
     "approvals": "Entries that a person marked correct (or wrong) in Paratext, but that look wrong: maybe they were "
                  "marked without looking. Also settings that turn a check off. Check each mark in the named window.",
     "variants": "A rare name is almost the same as a frequent name. It can be a typing mistake or another name.",
+    "phrase-variants": "Two words that usually stand together, but here one of them has another form (one letter is different). Each word alone is right, so spelling does not see it. Many places are right: look at each one.",
     "name-case": "A word is almost always written with a capital (or a small) letter, but here it is different. "
                  "Often this is on purpose (God / god).",
     "styled-words": "A word is almost always inside a marker such as \\nd (or outside it), but here it is different. "

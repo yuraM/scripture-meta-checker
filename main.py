@@ -50,6 +50,7 @@ CHECKS = [
     "outline-references",    # a reference in \io without \ior
     "m-after-heading",       # \m right after a heading: \p
     "list-markers",          # \lh after its list (should be \lf), \lf before it; \pmo and \pmc the same
+    "intro-markers",         # introduction: only intro markers (\ip, not \p), ends with one \ie
     "duplicate-footnotes",   # the same note shortly before, without \cat dup\cat*
     "footnote-references",   # a note without \fr (\xo) where the project nearly always writes it; a note with no text
     "normalization",         # NormalizationForm (NFC)
@@ -68,6 +69,7 @@ CHECKS = [
     "approvals",             # approved list entries that look wrong; rejected ones used very often
     "variants",              # rare names one letter away from a frequent one (Петор / Петро)
     "name-case",             # word usually capitalized mid-sentence but not here (or the reverse)
+    "phrase-variants",       # rare word form next to a word it nearly always stands with (їхнім родинами)
     "styled-words",          # word usually in \nd but not here (or the reverse)
     "divine-name",           # the divine name without \nd where translations have LORD in \nd
     "poetry-numbers",        # digits in poetry lines \q1 \q2 (poetry usually writes numbers in words)
@@ -78,6 +80,7 @@ CHECKS = [
     "poetry-chapter-break",  # poetry goes on into the next chapter without 
     "references",            # references: chapters/verses that do not exist, marks not from Settings.xml
     "book-name-forms",       # one book named two ways in \xt (Lk / Luk)
+    "book-numbers",          # book number written with another separator in the text (1~Thess. among 1 Chron.)
     "self-references",       # cross reference \x to the verse it stands in
     "one-chapter-books",     # Jude 1:3 and Jude 3 in one project
     "footnotes",             # footnotes built differently from similar ones (Lit.: \fq vs \fqa, missing full stop)

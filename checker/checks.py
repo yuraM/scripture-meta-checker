@@ -10,7 +10,7 @@ from functools import lru_cache
 from checker import places
 from checker.typesetting import (
     check_chapter_end_headings, check_digit_hyphens, check_duplicate_footnotes, check_footnote_references,
-    check_footnote_spaces, check_list_markers, check_m_after_heading, check_marker_spaces, check_note_markers, check_notes_in_spans,
+    check_footnote_spaces, check_intro_markers, check_list_markers, check_m_after_heading, check_marker_spaces, check_note_markers, check_notes_in_spans,
     check_outline_references, check_quote_spaces,
 )
 from checker.forms import (
@@ -18,6 +18,7 @@ from checker.forms import (
     check_marker_capitals, check_note_callers, check_sentence_numbers, check_untranslated, sentence_marks,
 )
 from checker.verse_numbers import check_numbers_in_notes, check_numbers_in_verse, check_us_measures
+from checker.phrases import check_phrase_variants
 from checker.verses import check_figures, check_glossary_words, check_repeated_text, check_verse_lengths
 from checker.poetry import (
     check_poetry_chapter_break, check_line_ends, check_poetry_long_lines, check_poetry_numbers,
@@ -38,7 +39,7 @@ from checker.books import book_from_file_name
 from checker.spaces import check_special_spaces
 from checker.terms import check_term_lists, check_term_renderings, check_terms
 from checker.structure import (
-    PERIPHERAL_BOOKS, XtReference, check_book_titles, check_file, check_structure, index_book, verse_range,
+    PERIPHERAL_BOOKS, XtReference, check_book_numbers, check_book_titles, check_file, check_structure, index_book, verse_range,
 )
 from checker.tokens import LETTER, Run, graphemes, punctuation_pattern, single_edit
 from checker.usfm import Segment
@@ -561,6 +562,8 @@ class UsageCounter:
         self.sources: list[tuple[str, str]] = []  # (book, raw file) of the checked books
         # (book, "chapter:verse") -> \nd count and words without \nd in the scripture text of the verse.
         self.nd_places: dict[tuple[str, str], VerseNd] = {}
+        # Paragraphs of scripture text (no notes, headings, introductions, front/back matter) with their words.
+        self.text_words: list[tuple[Segment, tuple[Run, ...]]] = []
 
     def _add_numbers(self, analysis: Analysis, ctx: CheckContext) -> None:
         separator = ctx.settings.number_thousands_separator
@@ -668,6 +671,8 @@ class UsageCounter:
         if not segment.in_note:
             self.flow.append(segment)
         self.segments.append(segment)
+        if not is_isolated(analysis) and segment.book not in PERIPHERAL_BOOKS:
+            self.text_words.append((segment, tuple(analysis.words)))
         self.characters.update(cluster for _, cluster in graphemes(text))
         for index, run in enumerate(runs):
             if run.is_word:
@@ -1271,6 +1276,7 @@ PROJECT_CHECKS: dict[str, Callable[[UsageCounter, CheckContext], Iterator[Findin
     "lists": check_lists,
     "approvals": check_approvals,
     "variants": check_variants,
+    "phrase-variants": lambda usage, ctx: check_phrase_variants(usage.text_words, ctx),
     "name-case": check_name_case,
     "styled-words": check_styled_words,
     "divine-name": check_divine_name_verses,
@@ -1299,6 +1305,7 @@ PROJECT_CHECKS: dict[str, Callable[[UsageCounter, CheckContext], Iterator[Findin
     "heading-case": lambda usage, ctx: check_heading_case(usage.flow, usage.case_refs, ctx),
     "note-callers": lambda usage, ctx: check_note_callers(usage.sources, ctx),
     "book-name-forms": check_book_name_forms,
+    "book-numbers": lambda usage, ctx: check_book_numbers(usage.segments, ctx.book_number_forms),
     "untranslated-verses": lambda usage, ctx: check_untranslated(usage.verse_texts, usage.words, ctx),
     "apostrophes": lambda usage, ctx: check_apostrophes(usage.segments, ctx),
     "digit-systems": lambda usage, ctx: check_digit_systems(usage.segments, ctx),
@@ -1318,6 +1325,7 @@ PROJECT_CHECKS: dict[str, Callable[[UsageCounter, CheckContext], Iterator[Findin
     "outline-references": lambda usage, ctx: check_outline_references(usage.sources, ctx),
     "chapter-end-headings": lambda usage, ctx: check_chapter_end_headings(usage.sources, ctx),
     "m-after-heading": lambda usage, ctx: check_m_after_heading(usage.sources, ctx),
+    "intro-markers": lambda usage, ctx: check_intro_markers(usage.sources, ctx),
     "list-markers": lambda usage, ctx: check_list_markers(usage.sources, ctx),
     "duplicate-footnotes": lambda usage, ctx: check_duplicate_footnotes(usage.sources, ctx),
     "footnote-references": lambda usage, ctx: check_footnote_references(usage.sources, ctx),

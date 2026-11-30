@@ -35,6 +35,10 @@ ICON = Path(__file__).with_name("icon.ico")
 FROZEN = bool(getattr(sys, "frozen", False))  # running as checker.exe
 STAGE_COLUMNS = 6  # stage boxes per row: all in one row keeps the window low
 STAGE_WIDTH = 160  # pixels for the title of a stage box
+FOLD_COLOR = "#0a64c8"  # the title of a group
+UNRELEASED_COLOR = "#c00000"  # a check (or a group of only such checks) not in a release yet
+MIXED_COLOR = "#c89b00"  # a group with released and unreleased checks (a dark yellow: readable on a light window)
+UNRELEASED_STYLE = "Unreleased.TCheckbutton"
 REPORTS_FOLDER = Path.home() / "Documents" / "Scripture checker reports"
 
 
@@ -146,6 +150,9 @@ class CheckerWindow:
         self.selected = {}
         self.folds = []
         allowed = set(access.visible_checks(self.role, (n for _, names in STAGES for n in names)))
+        # Checks that are not in a release yet are red; a group with released and unreleased checks is yellow
+        # (only beta and admin see them; user decision 2026-11-30).
+        ttk.Style(self.root).configure(UNRELEASED_STYLE, foreground=UNRELEASED_COLOR)
         for index, (title, all_names) in enumerate(STAGES):
             names = tuple(name for name in all_names if name in allowed)
             row, column = divmod(index, STAGE_COLUMNS)
@@ -320,12 +327,15 @@ class CheckerWindow:
     def _check_button(self, parent, name: str, text: str) -> ttk.Checkbutton:
         var = self.selected[name] = BooleanVar(value=False)
         var.trace_add("write", lambda *_: (self._refresh_run(), self._refresh_folds()))
-        button = ttk.Checkbutton(parent, text=text, variable=var)
-        _Tooltip(button, CHECK_DESCRIPTIONS.get(name, ""))
+        released = name in access.RELEASED_CHECKS
+        button = ttk.Checkbutton(parent, text=text, variable=var, style="TCheckbutton" if released else UNRELEASED_STYLE)
+        _Tooltip(button, CHECK_DESCRIPTIONS.get(name, "") + ("" if released else " (Not released yet.)"))
         return button
 
     def _fold(self, parent, title: str, names) -> _Fold:
-        fold = _Fold(parent, title, tuple(names), self._set)
+        unreleased = sum(name not in access.RELEASED_CHECKS for name in names)
+        color = UNRELEASED_COLOR if unreleased == len(names) else MIXED_COLOR if unreleased else FOLD_COLOR
+        fold = _Fold(parent, title, tuple(names), self._set, color)
         self.folds.append(fold)
         return fold
 
@@ -731,11 +741,11 @@ class _Fold(ttk.Frame):
     """A folded group of checks: "▸ Poetry (1/2)" on the left, a box on the right that selects all of them
     (it shows a dash when only some are selected). A click on the title shows or hides the list."""
 
-    def __init__(self, parent, title: str, names: tuple[str, ...], set_checks) -> None:
+    def __init__(self, parent, title: str, names: tuple[str, ...], set_checks, color: str = "") -> None:
         super().__init__(parent)
         self.title, self.names, self.set_checks = title, names, set_checks
         self.columnconfigure(0, weight=1)
-        self.toggle = ttk.Label(self, cursor="hand2", foreground="#0a64c8")
+        self.toggle = ttk.Label(self, cursor="hand2", foreground=color or FOLD_COLOR)
         self.toggle.grid(row=0, column=0, sticky="w")
         self.toggle.bind("<Button-1>", lambda _: self.flip())
         self.var = BooleanVar(value=False)

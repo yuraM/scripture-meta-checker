@@ -7,7 +7,8 @@ chapters/verses exist, the book's names (\\toc1-3) and the \\xt references it co
 from __future__ import annotations
 
 import re
-from collections.abc import Iterator
+from collections import Counter
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
 
 from checker.model import ERROR, WARNING, CONTEXT_WIDTH, Finding
@@ -409,50 +410,116 @@ def _book_head_lines(content: str) -> list[tuple[str, str]]:
 # Book name lines whose number ("1 Kings", "1Ki") must be written the same way in all books (one marker at a time:
 # \toc3 abbreviations are often written without a space while \h has one).
 NUMBER_NAME_MARKERS = ("h", "h1", "toc1", "toc2", "toc3")
-_BOOK_NUMBER_RE = re.compile(rf"(?<!\w)(\d+)([   ~]*)(?={LETTER})")
-# A way to write the number is reported when at most this share of the books use it ...
-NUMBER_FORM_MAX_SHARE = 0.1
-# ... and at least this many books use the usual way.
-NUMBER_FORM_MIN_USUAL = 5
+_NUMBER_SPACES = "   ~"
+# The number, maybe a letter ending with a space after it (an ordinal: "1ይ ሳሙኤል", "1st Samuel"), the space.
+_BOOK_NUMBER_RE = re.compile(rf"(?<!\w)(\d+)(?:({LETTER}{{1,4}})(?=[{_NUMBER_SPACES}]+{LETTER}))?"
+                             rf"([{_NUMBER_SPACES}]*)(?={LETTER})")
 _SPACE_NAMES = {" ": "a space", " ": "a no-break space", " ": "a narrow no-break space", "~": "'~'"}
 
 
 @dataclass
 class NumberForms:
-    """Per marker: how book names write the space after a book number ("" = none) -> count and one example."""
-    counts: dict[str, dict[str, int]] = field(default_factory=dict)
-    examples: dict[str, dict[str, str]] = field(default_factory=dict)
+    """Per marker: book -> how its name writes the separator after the book number ("" = none) and the name."""
+    books: dict[str, dict[str, tuple[str, str]]] = field(default_factory=dict)
 
     def add(self, content: str) -> None:
+        book = _ID_RE.search(content)
+        if not book:
+            return
         for name, text in _book_head_lines(content):
             if name in NUMBER_NAME_MARKERS:
-                for match in _BOOK_NUMBER_RE.finditer(text):
-                    space = match.group(2)
-                    counts = self.counts.setdefault(name, {})
-                    counts[space] = counts.get(space, 0) + 1
-                    self.examples.setdefault(name, {}).setdefault(space, text)
+                match = _BOOK_NUMBER_RE.search(text)
+                if match:
+                    self.books.setdefault(name, {}).setdefault(book.group(1).upper(), (match.group(3), text))
 
 
 def _number_space(space: str) -> str:
     return "without a space" if not space else "with " + " + ".join(_SPACE_NAMES.get(ch, ch) for ch in space)
 
 
-def _number_form_findings(book: str, lines: list[tuple[str, str]], forms: NumberForms) -> Iterator[Finding]:
-    for name, text in lines:
-        counts = forms.counts.get(name)
-        if name not in NUMBER_NAME_MARKERS or not counts:
+def _number_form_findings(book: str, forms: NumberForms) -> Iterator[Finding]:
+    """All books whose name starts with a number write the same separator after it, in each marker on its own."""
+    for name in NUMBER_NAME_MARKERS:
+        books = forms.books.get(name, {})
+        if book not in books:
             continue
-        usual, usual_count = max(counts.items(), key=lambda item: item[1])
-        total = sum(counts.values())
-        for match in _BOOK_NUMBER_RE.finditer(text):
-            space = match.group(2)
-            if (space != usual and usual_count >= NUMBER_FORM_MIN_USUAL
-                    and counts.get(space, 0) <= NUMBER_FORM_MAX_SHARE * total):
-                example = forms.examples[name][usual]
-                yield Finding(book, "0:0", WARNING, TITLES_CHECK, f"\\{name} {text}",
-                              f"the book name \\{name} '{text}' writes the number {_number_space(space)}, but "
-                              f"{usual_count} of {total} book names in \\{name} write it {_number_space(usual)} "
-                              f"('{example}')", "")
+        counts = Counter(space for space, _ in books.values())
+        if len(counts) < 2:
+            continue
+        space, text = books[book]
+        (usual, usual_count), (_, second_count) = counts.most_common(2)
+        how = ", ".join(f"{count} {_number_space(form)}" for form, count in counts.most_common())
+        if usual_count == second_count:
+            # No usual way: every book is listed, a person chooses.
+            yield Finding(book, "0:0", ERROR, TITLES_CHECK, f"\\{name} {text}",
+                          f"the book names in \\{name} write the number in {len(counts)} ways ({how}): "
+                          f"'{text}' writes it {_number_space(space)}. Write them all one way", "")
+        elif space != usual:
+            # The example is a book of the same series if one is written the usual way ("2 ቆሮንቶስ" for "1ቆሮንቶስ").
+            other, (_, example) = min((item for item in books.items() if item[1][0] == usual),
+                                      key=lambda item: (item[0][1:] != book[1:], item[0]))
+            yield Finding(book, "0:0", ERROR, TITLES_CHECK, f"\\{name} {text}",
+                          f"the book name \\{name} '{text}' writes the number {_number_space(space)}, but "
+                          f"{usual_count} of {len(books)} book names in \\{name} write it {_number_space(usual)} "
+                          f"('{example}', {other})", "")
+
+
+NUMBERS_CHECK = "book-numbers"
+_SHORT_NAMES = "short book names (as in \\toc3)"
+_LONG_NAMES = "book names (as in \\h, \\toc1, \\toc2)"
+
+
+def _numbered_names(forms: NumberForms) -> dict[str, str]:
+    """The name after the number of each numbered book ("Цар." of "2 Цар.") -> its kind: short (\\toc3) or long."""
+    names: dict[str, str] = {}
+    for marker in NUMBER_NAME_MARKERS:  # \h first: a name that is also in \toc3 counts as a long name
+        for _, text in forms.books.get(marker, {}).values():
+            match = _BOOK_NUMBER_RE.match(text)
+            words = text[match.end():].replace("~", " ").split() if match else []
+            if words:
+                names.setdefault(words[0], _SHORT_NAMES if marker == "toc3" else _LONG_NAMES)
+    return names
+
+
+def check_book_numbers(segments: Iterable, forms: NumberForms | None) -> Iterator[Finding]:
+    """A book number written with another separator than in the other places of the text ("1~Thessalonians" among
+    168 "1 Chron."): in verses, notes, headings, references; short and long names each on their own. User rule
+    2026-11-30: any other separator is an error. An ordinal word ("1ይ ሳሙኤል") is not a reference: not counted."""
+    names = _numbered_names(forms) if forms else {}
+    if not names:
+        return
+    alternatives = "|".join(re.escape(name) for name in sorted(names, key=len, reverse=True))
+    pattern = re.compile(rf"(?<![\w.])([1-4])({LETTER}*)([{_NUMBER_SPACES}]*)({alternatives})(?!{LETTER})")
+    places: dict[str, list[tuple[int, str, object, re.Match]]] = {}  # kind -> (segment index, separator, …)
+    for index, segment in enumerate(segments):
+        if segment.style in NUMBER_NAME_MARKERS:
+            continue  # the book names themselves: book-titles
+        for match in pattern.finditer(segment.text):
+            if not match.group(2):
+                places.setdefault(names[match.group(4)], []).append((index, match.group(3), segment, match))
+    findings: list[tuple[int, int, Finding]] = []
+    for kind, found in places.items():
+        counts = Counter(space for _, space, _, _ in found)
+        if len(counts) < 2:
+            continue
+        (usual, usual_count), (_, second_count) = counts.most_common(2)
+        tie = usual_count == second_count
+        example = next(match.group() for _, space, _, match in found if space == usual)
+        how = ", ".join(f"{count} {_number_space(form)}" for form, count in counts.most_common())
+        for index, space, segment, match in found:
+            if space == usual and not tie:
+                continue
+            written = match.group()
+            message = (f"the {kind} write the book number in {len(counts)} ways ({how}): '{written}' writes it "
+                       f"{_number_space(space)}. Write them all one way" if tie else
+                       f"'{written}' writes the book number {_number_space(space)}, but {usual_count} of "
+                       f"{len(found)} {kind} in the text write it {_number_space(usual)} ('{example}')")
+            text = segment.text
+            findings.append((index, match.start(), Finding(
+                segment.book, segment.ref_at(match.start()), ERROR, NUMBERS_CHECK, written, message,
+                text[max(match.start() - CONTEXT_WIDTH, 0):match.end() + CONTEXT_WIDTH])))
+    for _, _, finding in sorted(findings, key=lambda item: item[:2]):
+        yield finding
 
 
 def check_book_titles(book: str, content: str, forms: NumberForms | None = None) -> Iterator[Finding]:
@@ -460,7 +527,7 @@ def check_book_titles(book: str, content: str, forms: NumberForms | None = None)
     the number of a book name written like in the other books (`forms`: all books of the project)."""
     lines = _book_head_lines(content)
     if forms is not None:
-        yield from _number_form_findings(book, lines, forms)
+        yield from _number_form_findings(book, forms)
     first = {}
     for name, text in lines:
         first.setdefault(name, text)

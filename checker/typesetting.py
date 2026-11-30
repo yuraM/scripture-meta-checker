@@ -582,3 +582,59 @@ def check_footnote_references(sources: list[tuple[str, str]], ctx: CheckContext)
                                  f"no '\\{reference}' in this note: add '\\{reference} {place} ' after the caller "
                                  f"('{start} \\{reference} {place} …'); {total - len(places)} of {total} such notes "
                                  "have it")
+
+
+# --- intro-markers ---
+
+FIRST_CHAPTER_RE = re.compile(r"\\c\s+(\S*)")
+# Paragraph markers allowed before the first chapter: identification, titles and the introduction.
+BOOK_HEAD_MARKERS = re.compile(r"(?:id|ide|h\d*|toc\d*|toca\d*|rem|sts|usfm|restore|mt\d*|mte\d*|cl|cp|"
+                               r"imt\d*|imte\d*|is\d*|ip|ipi|im|imi|ipq|imq|ipr|iq\d*|ib|ili\d*|iot|io\d*|iex|ie)$")
+# Markers that make an introduction (not \ie alone: one project puts only \ie in every book).
+INTRO_TEXT_MARKERS = re.compile(r"(?:imt\d*|imte\d*|is\d*|ip|ipi|im|imi|ipq|imq|ipr|iq\d*|ib|ili\d*|iot|io\d*|iex)$")
+
+
+def _intro_marker_for(name: str) -> str:
+    """The introduction marker for a text marker: \\p -> \\ip, \\q1 -> \\iq1, \\s1 -> \\is1; "" if there is none."""
+    candidate = "i" + name
+    return candidate if BOOK_HEAD_MARKERS.match(candidate) else ""
+
+
+def check_intro_markers(sources: list[tuple[str, str]], ctx: CheckContext) -> Iterator[Finding]:
+    """Before the first chapter only identification, title and introduction markers; an introduction ends with
+    \\ie, once (user request 2026-11-30; measured on the repo projects: 0-2 per project)."""
+    for source in _sources(sources):
+        if source.book in PERIPHERAL_BOOKS:
+            continue
+        text = source.text
+        chapter = FIRST_CHAPTER_RE.search(text)
+        if not chapter:
+            continue
+        before = f"before '\\c {chapter.group(1)}'"
+        paired = {m.group(2) for m in MARKER_TOKEN_RE.finditer(text) if m.group(3)}
+        markers: list[tuple[str, int]] = []
+        in_note = False
+        for match in MARKER_TOKEN_RE.finditer(text, 0, chapter.start()):
+            plus, name, closing = match.groups()
+            if name in NOTE_START_MARKERS:
+                in_note = not closing
+            elif not (in_note or plus or closing or name in paired):
+                markers.append((name, match.start()))
+        for name, start in markers:
+            if not BOOK_HEAD_MARKERS.match(name):
+                better = _intro_marker_for(name)
+                change = f"change it to '\\{better}'" if better else "use an introduction marker (\\ip, \\is1, \\iq1 …)"
+                yield source.finding(start, start + len(name) + 1, "intro-markers", f"\\{name}",
+                                     f"'\\{name}' is a marker of the Scripture text, but it stands in the "
+                                     f"introduction ({before}): {change}")
+        ends = [start for name, start in markers if name == "ie"]
+        for start in ends[1:]:
+            yield source.finding(start, start + 3, "intro-markers", "\\ie",
+                                 "'\\ie' twice: remove this one (one '\\ie' ends the introduction)")
+        if not any(INTRO_TEXT_MARKERS.match(name) for name, _ in markers):
+            continue
+        last_name, last_start = markers[-1]
+        if last_name != "ie":
+            what = "'\\ie' stands before other introduction lines: move it" if ends else "add '\\ie'"
+            yield source.finding(last_start, last_start + len(last_name) + 1, "intro-markers", "\\ie",
+                                 f"the introduction does not end with '\\ie': {what} {before}")
