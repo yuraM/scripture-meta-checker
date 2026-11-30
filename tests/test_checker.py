@@ -1204,6 +1204,11 @@ class ChecksTest(TempProjectMixin, unittest.TestCase):
         for segment in parse_usfm("\\p " + "іншим богам. " * 12 + "богам. " * 108 + "іншими богам.", "TST"):
             usage.add(self.ctx.analyse(segment))
         self.assertEqual(list(PROJECT_CHECKS["phrase-variants"](usage, self.ctx)), [])
+        # Written 4 times (7% of the pairs): another word on purpose, not listed.
+        usage = UsageCounter()
+        for segment in parse_usfm("\\p " + "іншим богам. " * 50 + "іншими богам. " * 4, "TST"):
+            usage.add(self.ctx.analyse(segment))
+        self.assertEqual(list(PROJECT_CHECKS["phrase-variants"](usage, self.ctx)), [])
 
     def test_variants_in_script_without_capitals(self):
         usage = UsageCounter()

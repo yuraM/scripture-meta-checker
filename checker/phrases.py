@@ -8,6 +8,9 @@ variants), because a wrong ending is the usual mistake: "з їхнім роди�
 
 Measured on one project (2026-11-30): 81 places, 3 real mistakes and 2 doubtful; the rest are right forms
 (vocative "Господи Воїнств", "після його" next to "після того"). So it is a review list, opt-in.
+On all repo projects a pair written more than 3 times was always right ("aos teus" 33× next to "aos seus",
+"उत्तर दिशा" 40× next to "उत्तर दिया"); the real mistakes were written 1-2 times, so such pairs are left out
+(user decision 2026-11-30).
 """
 from __future__ import annotations
 
@@ -19,6 +22,7 @@ from checker.tokens import Run, single_edit
 from checker.usfm import Segment
 
 MAX_RARE_SHARE = 0.10  # the rare pair is at most this share of the rare + fixed pair
+MAX_RARE = 3  # ... and occurs at most this many times: a pair written more often is another word on purpose
 MIN_BOND = 0.15  # the shared word stands in the fixed pair in at least this share of its places
 MIN_FIXED_PAIR = 10  # the fixed pair occurs at least this many times
 MIN_WORD_LENGTH = 4  # the changed word has at least this many letters (shorter words have too many neighbours)
@@ -61,7 +65,7 @@ def check_phrase_variants(paragraphs: Sequence[tuple[Segment, Sequence[Run]]],
                 continue
             fixed = (fixed_word, shared) if side == 0 else (shared, fixed_word)
             for word, count in others.items():
-                if (word == fixed_word or len(word) < MIN_WORD_LENGTH
+                if (word == fixed_word or len(word) < MIN_WORD_LENGTH or count > MAX_RARE
                         or count > MAX_RARE_SHARE * (count + fixed_count) or not single_edit(word, fixed_word)):
                     continue
                 rare = (word, shared) if side == 0 else (shared, word)
